@@ -1,0 +1,57 @@
+# CDK asset staging directory
+.cdk.staging
+cdk.out
+*.js
+*.js.map
+*.d.ts
+node_modules
+
+# CDK Context & Staging files
+.cdk.staging
+cdk.context.json
+
+# Compiled TypeScript
+*.js
+*.d.ts
+*.js.map
+
+# Dependencies
+node_modules/
+package-lock.json
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+*.egg-info/
+dist/
+build/
+
+# Tests
+coverage/
+.nyc_output/
+
+# Temporary files
+*.tmp
+*.bak
+*.backup

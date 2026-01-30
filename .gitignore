@@ -1,0 +1,7 @@
+node_modules
+source/device-simulator/certs
+*.zip
+packaged-main-stack.yaml
+.DS_Store
+device_simulator.egg-info
+source/frontend/src/config.js

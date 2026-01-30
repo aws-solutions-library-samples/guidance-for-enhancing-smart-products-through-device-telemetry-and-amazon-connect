@@ -1,0 +1,38 @@
+{
+  "name": "smart-products-telemetry-x-cdk",
+  "version": "1.0.0",
+  "description": "AWS CDK infrastructure for Smart Products Telemetry Driven X Demo",
+  "bin": {
+    "smart-products-telemetry-x-cdk": "bin/smart-products-app.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "watch": "tsc -w",
+    "test": "jest",
+    "cdk": "cdk",
+    "deploy": "cdk deploy --all",
+    "deploy:storage": "cdk deploy SmartProductsTelemetryXStorageStack",
+    "deploy:iot": "cdk deploy SmartProductsTelemetryXIoTProcessingStack",
+    "deploy:api": "cdk deploy SmartProductsTelemetryXApiConnectStack",
+    "diff": "cdk diff",
+    "synth": "cdk synth",
+    "destroy": "cdk destroy --all"
+  },
+  "devDependencies": {
+    "@types/jest": "^29.5.12",
+    "@types/node": "20.11.19",
+    "jest": "^29.7.0",
+    "ts-jest": "^29.1.2",
+    "aws-cdk": "2.133.0",
+    "ts-node": "^10.9.2",
+    "typescript": "~5.3.3"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "2.133.0",
+    "constructs": "^10.0.0",
+    "source-map-support": "^0.5.21"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
