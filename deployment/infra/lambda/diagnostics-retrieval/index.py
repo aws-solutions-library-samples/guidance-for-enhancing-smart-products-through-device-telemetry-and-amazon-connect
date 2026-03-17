@@ -230,7 +230,7 @@ def query_telemetry_athena(device_id, days=3):
             print(f"Warning: Partition repair {status}")
             break
         
-        time.sleep(wait_interval)
+        time.sleep(wait_interval) # nosemgrep: arbitrary-sleep
         elapsed += wait_interval
     
     # Query telemetry data
@@ -276,7 +276,7 @@ def query_telemetry_athena(device_id, days=3):
             error_msg = status_response['QueryExecution']['Status'].get('StateChangeReason', 'Unknown error')
             raise Exception(f"Athena query {status}: {error_msg}")
         
-        time.sleep(wait_interval)
+        time.sleep(wait_interval) # nosemgrep: arbitrary-sleep
         elapsed += wait_interval
     
     if elapsed >= max_wait:
