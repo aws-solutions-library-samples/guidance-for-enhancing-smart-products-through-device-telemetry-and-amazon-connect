@@ -4,10 +4,6 @@ Guidance for Smart Products and Telemetry Driven "X" on AWS
 This reference architecture demonstrates how manufacturers can transform traditional products into intelligent, connected services using AWS IoT Core and Amazon Connect. Using simulated FDM 3D printers as an example, the solution monitors industrial equipment in real-time across multiple facilities, detects performance anomalies before they become failures, provides customer support agents with complete device context during support calls, and enables proactive maintenance with data-driven decision making.
 
 
-| ![Artwork by Stability AI](source/frontend/src/img/prnt-img1.png) | ![Artwork by Stability AI](source/frontend/src/img/prnt-img2.png) | ![Artwork by Stability AI](source/frontend/src/img/prnt-img3.jpeg) |
-|:---:|:---:|:---:|
-
-
 ## Table of Contents
 
 ### Required
@@ -31,6 +27,8 @@ This reference architecture demonstrates how manufacturers can transform traditi
 12. [Appendix C: Project Structure](#appendix-c-project-structure)
 
 ## Overview
+
+> Note: The provided Solution IaC, Simulator and UI app are not meant for direct 1:1 usage in production workloads. 
 
 The solution leverages AWS IoT Core, Amazon Connect, DynamoDB, S3, Kinesis Firehose, Lambda, API Gateway, and Athena to enable use cases including manufacturing equipment monitoring, predictive maintenance, connected product support, and telemetry analytics.
 
@@ -1072,11 +1070,6 @@ guidance-for-smart-products-and-telemetry-driven-x-on-aws/
             │   ├── DeviceDetail.jsx # Detailed device view
             │   └── PrinterIcon.jsx  # Printer icon component
             │
-            ├── services/
-            │   └── api.js           # API Gateway client
-            │
-            └── img/                 # Static images
-                ├── prnt-img1.png
-                ├── prnt-img2.png
-                └── prnt-img3.jpeg
+            └── services/
+                └── api.js           # API Gateway client
 ```
