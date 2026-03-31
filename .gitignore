@@ -5,3 +5,6 @@ packaged-main-stack.yaml
 .DS_Store
 device_simulator.egg-info
 source/frontend/src/config.js
+package-lock.json
+uv.lock
+source/frontend/dist
