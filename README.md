@@ -1,5 +1,5 @@
-Guidance for Smart Products and Telemetry Driven "X" on AWS
-===========================================================
+Guidance on Enhancing Smart Products through Device Telemetry and Amazon Connect on AWS
+=======================================================================================
 
 This reference architecture demonstrates how manufacturers can transform traditional products into intelligent, connected services using AWS IoT Core and Amazon Connect. Using simulated FDM 3D printers as an example, the solution monitors industrial equipment in real-time across multiple facilities, detects performance anomalies before they become failures, provides customer support agents with complete device context during support calls, and enables proactive maintenance with data-driven decision making.
 
@@ -9,9 +9,7 @@ This reference architecture demonstrates how manufacturers can transform traditi
 ### Required
 
 1. [Overview](#overview)
-    - [Cost](#cost)
 2. [Prerequisites](#prerequisites)
-    - [Operating System](#operating-system)
 3. [Deployment Steps](#deployment-steps)
 4. [Deployment Validation](#deployment-validation)
 5. [Running the Guidance](#running-the-guidance)
@@ -28,7 +26,7 @@ This reference architecture demonstrates how manufacturers can transform traditi
 
 ## Overview
 
-> Note: The provided Solution IaC, Simulator and UI app are not meant for direct 1:1 usage in production workloads. 
+> Note: The provided Solution IaC, Simulator and UI app are **not meant for direct 1:1 usage in production** workloads. 
 
 The solution leverages AWS IoT Core, Amazon Connect, DynamoDB, S3, Kinesis Firehose, Lambda, API Gateway, and Athena to enable use cases including manufacturing equipment monitoring, predictive maintenance, connected product support, and telemetry analytics.
 
@@ -647,27 +645,18 @@ In the Amazon Connect agent workspace (CCP):
 
 ## Next Steps
 
-After successfully deploying and testing the Guidance, consider these enhancements:
+After successfully deploying and testing the Guidance (in a Demo setting), consider these enhancements:
 
-1. **Scale to More Devices**: Bootstrap additional IoT things and run more simulators to test the system with 10, 50, or 100+ devices.
+
+1. **Extend using Agentic workflows** for Instant/automated remediation of cases, based on that AWS Solution Guidance: https://github.com/aws-solutions-library-samples/guidance-for-connecting-automated-inputs-to-contact-centers-on-aws
 
 2. **Customize Telemetry Schema**: Modify the simulator to include additional metrics specific to your use case (e.g., environmental sensors, energy consumption, production counts).
 
-3. **Implement Custom Anomaly Detection**: Enhance the anomaly detection Lambda function with machine learning models using Amazon SageMaker for predictive maintenance.
+3. **Implement Custom Anomaly Detection**: Enhance the anomaly detection Lambda function with machine learning models using Amazon SageMaker for predictive maintenance. See how a sample Anomaly Detection implementation could look [like here](https://github.com/aws-solutions-library-samples/guidance-for-connecting-automated-inputs-to-contact-centers-on-aws/blob/main/Instructions/Anomaly_readme.md)
 
 4. **Add Real-time Dashboards**: Integrate Amazon QuickSight or Amazon Managed Grafana to create real-time monitoring dashboards for fleet-wide visibility.
 
 5. **Create Custom Contact Flows**: Design specialized Amazon Connect contact flows for different support scenarios (warranty claims, technical support, parts ordering).
-
-6. **Integrate with Ticketing Systems**: Connect the solution to external ticketing systems (ServiceNow, Jira) for automated ticket creation on critical alerts.
-
-7. **Implement Advanced Analytics**: Use Amazon Athena to create complex queries and reports on historical data, identifying trends and optimization opportunities.
-
-8. **Add Authentication**: Implement Amazon Cognito for user authentication and role-based access control in the frontend application.
-
-9. **Deploy to Production**: Use AWS CDK environments to deploy separate development, staging, and production environments with appropriate security controls.
-
-10. **Monitor Costs**: Set up AWS Cost Anomaly Detection and create detailed cost allocation tags to track expenses per device or facility.
 
 ## Cleanup
 
