@@ -23,7 +23,10 @@ export interface SmartProductsStackProps extends cdk.StackProps {
 
 export class SmartProductsStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: SmartProductsStackProps) {
-    super(scope, id, props);
+    super(scope, id, {
+      ...props,
+      description: 'Guidance on Enhancing Smart Products through Device Telemetry and Amazon Connect on AWS (SO9677)',
+    });
 
     const { projectName, environment, adminEmail, connectInstanceAlias } = props;
 
