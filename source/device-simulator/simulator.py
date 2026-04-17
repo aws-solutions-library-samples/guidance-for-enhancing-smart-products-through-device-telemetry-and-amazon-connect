@@ -242,10 +242,14 @@ class FDMPrinterSimulator:
         # Get AWS region
         region = get_aws_region()
 
-        # Validate AWS credentials before proceeding
-        if not validate_aws_credentials(region):
-            print("\n❌ Cannot proceed without valid AWS credentials. Exiting.")
-            sys.exit(1)
+        # Validate AWS credentials only on the auto-discovery path (no --endpoint given).
+        # When the endpoint is pre-baked (packaged zip), skip this — the IoT credential
+        # provider role grants MQTT permissions only, not iot:ListThings.
+        # Real credential validation happens at MQTT connect() time anyway.
+        if not iot_endpoint and not os.environ.get("IOT_ENDPOINT"):
+            if not validate_aws_credentials(region):
+                print("\n❌ Cannot proceed without valid AWS credentials. Exiting.")
+                sys.exit(1)
 
         # Get IoT endpoint - try multiple methods with fallbacks
         if not iot_endpoint:

@@ -445,6 +445,43 @@ export class SmartProductsStack extends cdk.Stack {
     // IOT PROCESSING LAYER - IOT CORE RESOURCES
     // ============================================================================
 
+    // ============================================================================
+    // IOT CREDENTIAL PROVIDER - IAM ROLE + ROLE ALIAS
+    // ============================================================================
+
+    // IAM role that IoT assumes when a device presents its certificate.
+    // The simulator needs: IoT endpoint discovery + DynamoDB reads for device state.
+    const iotCredProviderRole = new iam.Role(this, 'IoTCredProviderRole', {
+      roleName: `${projectName}-iot-device-role`,
+      assumedBy: new iam.ServicePrincipal('credentials.iot.amazonaws.com'),
+      description: 'Role assumed by IoT devices via credential provider (mTLS cert exchange)',
+      maxSessionDuration: cdk.Duration.hours(12),
+    });
+
+    // Allow IoT endpoint discovery (needed by simulator.py boto3 calls)
+    iotCredProviderRole.addToPolicy(new iam.PolicyStatement({
+      sid: 'IoTEndpointDiscovery',
+      actions: ['iot:DescribeEndpoint'],
+      resources: ['*'],
+    }));
+
+    // Allow IoT thing operations (list things for credential validation)
+    iotCredProviderRole.addToPolicy(new iam.PolicyStatement({
+      sid: 'IoTThingRead',
+      actions: ['iot:ListThings', 'iot:DescribeThing'],
+      resources: ['*'],
+    }));
+
+    // Read device state (optional, mirrors what backend uses)
+    deviceStateTable.grantReadData(iotCredProviderRole);
+
+    // IoT Role Alias — devices exchange their cert for STS credentials using this alias
+    const iotRoleAlias = new iot.CfnRoleAlias(this, 'IoTRoleAlias', {
+      roleAlias: `${projectName}-device-role-alias`,
+      roleArn: iotCredProviderRole.roleArn,
+      credentialDurationSeconds: 43200, // 12 hours
+    });
+
     const iotPolicy = new iot.CfnPolicy(this, 'IoTPolicy', {
       policyName: `${projectName}-device-policy`,
       policyDocument: {
@@ -476,6 +513,11 @@ export class SmartProductsStack extends cdk.Stack {
             Resource: [
               `arn:aws:iot:${cdk.Aws.REGION}:${cdk.Aws.ACCOUNT_ID}:topic/device/*/commands`,
             ],
+          },
+          {
+            Effect: 'Allow',
+            Action: ['iot:AssumeRoleWithCertificate'],
+            Resource: [iotRoleAlias.attrRoleAliasArn],
           },
         ],
       },
@@ -1255,16 +1297,7 @@ export class SmartProductsStack extends cdk.Stack {
               'aws s3 cp dist/index.html s3://$UI_BUCKET/ui/index.html --cache-control "no-cache, no-store, must-revalidate"',
               // Update Cognito app client with BOTH localhost and CloudFront callback/logout URLs
               'CF_URL="https://$CF_DOMAIN/"',
-              'aws cognito-idp update-user-pool-client',
-              '  --user-pool-id "$COGNITO_USER_POOL_ID"',
-              '  --client-id "$COGNITO_CLIENT_ID"',
-              '  --callback-urls "http://localhost:5173/" "$CF_URL"',
-              '  --logout-urls "http://localhost:5173/" "$CF_URL"',
-              '  --allowed-o-auth-flows "code"',
-              '  --allowed-o-auth-scopes "openid" "email" "profile"',
-              '  --allowed-o-auth-flows-user-pool-client',
-              '  --supported-identity-providers "COGNITO"',
-              '  --region "$DEPLOY_REGION"',
+              'aws cognito-idp update-user-pool-client --user-pool-id "$COGNITO_USER_POOL_ID" --client-id "$COGNITO_CLIENT_ID" --callback-urls "http://localhost:5173/" "$CF_URL" --logout-urls "http://localhost:5173/" "$CF_URL" --allowed-o-auth-flows "code" --allowed-o-auth-scopes "openid" "email" "profile" --allowed-o-auth-flows-user-pool-client --supported-identity-providers "COGNITO" --region "$DEPLOY_REGION"',
               'echo "Cognito callback URLs updated → $CF_URL"',
             ],
           },
@@ -1397,6 +1430,17 @@ def handler(event, context):
     new cdk.CfnOutput(this, 'IoTPolicyName', {
       value: iotPolicy.ref,
       description: 'IoT Policy name for devices',
+    });
+
+    new cdk.CfnOutput(this, 'IoTRoleAliasOutput', {
+      exportName: 'IoTRoleAlias',
+      value: iotRoleAlias.ref,
+      description: 'IoT Role Alias name for device credential provider',
+    });
+
+    new cdk.CfnOutput(this, 'IoTCredProviderRoleArn', {
+      value: iotCredProviderRole.roleArn,
+      description: 'IAM Role ARN assumed by devices via IoT credential provider',
     });
 
     new cdk.CfnOutput(this, 'ConnectInstanceId', {

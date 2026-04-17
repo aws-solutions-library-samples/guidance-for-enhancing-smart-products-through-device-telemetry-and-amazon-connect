@@ -2,6 +2,8 @@ import { BrowserRouter as Router, Routes, Route, Link } from 'react-router-dom';
 import Dashboard from './components/Dashboard';
 import DeviceDetail from './components/DeviceDetail';
 import LoginGate from './components/LoginGate';
+import InfoPage from './pages/InfoPage';
+import { getUser, logout } from './auth';
 
 // AWS Logo Component
 const AWSLogo = () => (
@@ -12,10 +14,12 @@ const AWSLogo = () => (
   </svg>
 );
 
-function App() {
+/* Shell wraps all main-site routes with header + footer */
+function Shell() {
+  const user = getUser();
+
   return (
     <LoginGate>
-    <Router>
       <div className="min-h-screen bg-gray-50">
         {/* Header */}
         <header className="bg-white shadow-sm border-b">
@@ -32,12 +36,36 @@ function App() {
                   </p>
                 </div>
               </Link>
-              
+
               <div className="flex items-center space-x-4">
                 <span className="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-green-100 text-green-800">
                   <span className="w-2 h-2 bg-green-500 rounded-full mr-2 animate-pulse"></span>
                   Live
                 </span>
+
+                {user && (
+                  <>
+                    <div className="flex items-center gap-1.5 text-sm text-gray-600">
+                      <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0 text-gray-400" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                        <circle cx="12" cy="7" r="4" />
+                      </svg>
+                      <span className="font-medium">{user.email || user.username}</span>
+                    </div>
+
+                    <button
+                      onClick={() => logout()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 hover:border-gray-400 transition-colors"
+                    >
+                      <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                        <polyline points="16 17 21 12 16 7" />
+                        <line x1="21" y1="12" x2="9" y2="12" />
+                      </svg>
+                      Logout
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -55,13 +83,25 @@ function App() {
         <footer className="bg-white border-t mt-12">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
             <p className="text-center text-sm text-gray-500">
-              Guidance for Smart Products and Telemetry Driven X on AWS
+              Guidance on Enhancing Smart Products through Device Telemetry and Amazon Connect
             </p>
           </div>
         </footer>
       </div>
-    </Router>
     </LoginGate>
+  );
+}
+
+function App() {
+  return (
+    <Router>
+      <Routes>
+        {/* /info renders full-screen — no shell, no LoginGate */}
+        <Route path="/info" element={<InfoPage />} />
+        {/* Everything else gets the full shell */}
+        <Route path="/*" element={<Shell />} />
+      </Routes>
+    </Router>
   );
 }
 

@@ -54,9 +54,9 @@ export default function LoginGate({ children }) {
     <div className="min-h-screen flex flex-col items-center justify-center bg-gray-50 px-4">
       <div className="bg-white rounded-2xl shadow-lg p-8 w-full max-w-sm flex flex-col items-center gap-6">
         <div className="flex flex-col items-center gap-2 text-center">
-          <h1 className="text-xl font-bold text-gray-900">Smart Products Demo</h1>
+          <h1 className="text-xl font-bold text-gray-900">Smart Products Telemetry Driven X Demo</h1>
           <p className="text-sm text-gray-500">
-            Sign in to access the dashboard.
+            Sign in to access the demo.
           </p>
         </div>
 
