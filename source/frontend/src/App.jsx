@@ -1,6 +1,7 @@
 import { BrowserRouter as Router, Routes, Route, Link } from 'react-router-dom';
 import Dashboard from './components/Dashboard';
 import DeviceDetail from './components/DeviceDetail';
+import LoginGate from './components/LoginGate';
 
 // AWS Logo Component
 const AWSLogo = () => (
@@ -13,6 +14,7 @@ const AWSLogo = () => (
 
 function App() {
   return (
+    <LoginGate>
     <Router>
       <div className="min-h-screen bg-gray-50">
         {/* Header */}
@@ -59,6 +61,7 @@ function App() {
         </footer>
       </div>
     </Router>
+    </LoginGate>
   );
 }
 

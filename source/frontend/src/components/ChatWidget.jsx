@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { X, Minimize2, Maximize2, Send, MessageSquare } from 'lucide-react';
 import 'amazon-connect-chatjs';
-import { AWS_CONFIG } from '../config';
 
 function ChatWidget({ isOpen, onClose, chatSession, deviceContext }) {
   const [messages, setMessages] = useState([]);
@@ -55,7 +54,7 @@ function ChatWidget({ isOpen, onClose, chatSession, deviceContext }) {
         },
         type: 'CUSTOMER',
         options: {
-          region: AWS_CONFIG.region,
+          region: import.meta.env.VITE_REGION,
         },
       });
 

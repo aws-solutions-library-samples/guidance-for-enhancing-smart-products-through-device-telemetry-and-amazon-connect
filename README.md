@@ -226,12 +226,12 @@ chmod +x bootstrap-iot-thing.sh
 Start the Python simulators to begin sending telemetry.
 
 ```bash
-cd ../source/device-simulator
+cd cd ../../source/device-simulator
 ```
 
 **Terminal 1 - Device 1:**
 ```bash
-uv run black simulator.py && uv run simulator.py --device-id FDM-PRNT-001
+uv run simulator.py --device-id FDM-PRNT-001
 ```
 
 **Terminal 2 - Device 2:**
@@ -290,7 +290,7 @@ Verify that data is being written to S3 in Parquet format:
 AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
 
 # List S3 bucket contents
-BUCKET="smart-products-telemetry-x-telemetry-${AWS_ACCOUNT_ID}"
+BUCKET="smart-products-demo-telemetry-${AWS_ACCOUNT_ID}"
 aws s3 ls s3://${BUCKET}/raw/ --recursive
 ```
 
@@ -343,7 +343,7 @@ Open the Connect Console URL from above and log in (you may need to create an ad
 3. Accept default settings
 
 **Create Contact Flow:**
-1. Go to **Routing → Contact flows**
+1. Go to **Routing → Flows**
 2. Click **"Create contact flow"**
 3. Name it: `Smart Products Support`
 4. Add these blocks in order:
@@ -377,26 +377,23 @@ aws connect list-contact-flows \
 ```bash
 cd ../source/frontend
 
-# Create config.js from template
-cp src/config.js.template src/config.js
+# Create your local env file from the example
+cp src/.env.local.example src/.env.local
 ```
 
-Now edit `source/frontend/src/config.js` and update all values:
+Now edit `source/frontend/src/.env.local` and fill in the values from your CDK stack outputs (printed at the end of `cdk deploy`):
 
-```javascript
-export const AWS_CONFIG = {
-  region: '<YOUR_AWS_REGION>', // e.g., 'us-west-2'
-  
-  // Paste API Gateway URL from Step 1
-  apiGatewayUrl: 'https://abc123.execute-api.us-west-2.amazonaws.com/prod',
+| Variable | CDK output key | Example |
+|---|---|---|
+| `VITE_REGION` | — | `us-west-2` |
+| `VITE_API_GATEWAY_URL` | `ApiEndpoint` | `https://abc123.execute-api.us-west-2.amazonaws.com/prod` |
+| `VITE_CONNECT_INSTANCE_ID` | `ConnectInstanceId` | `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx` |
+| `VITE_CONNECT_CONTACT_FLOW_ID` | — (see Step 2) | `12345678-1234-1234-1234-123456789abc` |
+| `VITE_COGNITO_DOMAIN` | `CognitoDomain` | `https://smart-products-demo-123456789012-us-west-2.auth.us-west-2.amazoncognito.com` |
+| `VITE_COGNITO_CLIENT_ID` | `CognitoClientId` | `1abc2defghij3klmno4pqrst5u` |
+| `VITE_COGNITO_REDIRECT_URI` | — | `http://localhost:5173/` |
 
-  // Paste Connect Instance ID from Step 1
-  connectInstanceId: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
-  
-  // Paste Contact Flow ID from Step 2
-  connectContactFlowId: '12345678-1234-1234-1234-123456789abc',
-};
-```
+`.env.local` is loaded automatically by Vite and is never committed to source control.
 
 ### Step 4: Launch Frontend
 
@@ -704,7 +701,7 @@ cdk destroy
 
 **Issue: Amazon Connect Chat Not Connecting**
 - **Cause**: Contact flow not published or incorrect contact flow ID in frontend config
-- **Solution**: Verify contact flow is published in Amazon Connect console and double-check the contact flow ID in `frontend/src/config.js`.
+- **Solution**: Verify contact flow is published in Amazon Connect console and double-check `VITE_CONNECT_CONTACT_FLOW_ID` in `frontend/src/.env.local`.
 
 **Issue: Frontend Shows "No Devices Found"**
 - **Cause**: Simulators not running or data not yet written to DynamoDB
@@ -1050,13 +1047,16 @@ guidance-for-smart-products-and-telemetry-driven-x-on-aws/
             ├── main.jsx             # React entry point
             ├── App.jsx              # Main app component with routing
             ├── index.css            # Global styles (Tailwind)
-            ├── config.js.template   # API & AWS configuration template
+            ├── constants.js         # Static device/scenario lists
+            ├── auth.js              # Cognito PKCE OAuth2 helpers
+            ├── .env.local.example   # Template for local dev env vars (copy to .env.local)
             │
             ├── components/          # React UI components
             │   ├── ChatWidget.jsx   # Amazon Connect chat widget
             │   ├── Dashboard.jsx    # Device overview dashboard
             │   ├── DeviceCard.jsx   # Device status card
             │   ├── DeviceDetail.jsx # Detailed device view
+            │   ├── LoginGate.jsx    # Cognito auth gate
             │   └── PrinterIcon.jsx  # Printer icon component
             │
             └── services/

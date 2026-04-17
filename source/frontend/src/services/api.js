@@ -1,8 +1,6 @@
-import { AWS_CONFIG } from '../config';
-
 class ApiService {
   constructor() {
-    this.baseUrl = AWS_CONFIG.apiGatewayUrl;
+    this.baseUrl = import.meta.env.VITE_API_GATEWAY_URL;
   }
 
   async fetchDevices() {
@@ -89,7 +87,7 @@ class ApiService {
         body: JSON.stringify({ 
           deviceId,
           deviceContext,
-          contactFlowId: AWS_CONFIG.connectContactFlowId,
+          contactFlowId: import.meta.env.VITE_CONNECT_CONTACT_FLOW_ID,
           attributes: {
             DeviceId: String(deviceContext.device_id || deviceId),
             DeviceType: 'FDM 3D Printer',

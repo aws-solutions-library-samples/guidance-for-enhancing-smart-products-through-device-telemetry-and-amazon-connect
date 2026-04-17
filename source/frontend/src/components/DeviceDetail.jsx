@@ -23,7 +23,7 @@ import {
   ResponsiveContainer 
 } from 'recharts';
 import { apiService } from '../services/api';
-import { SCENARIOS } from '../config';
+import { SCENARIOS } from '../constants';
 import { format } from 'date-fns';
 
 function DeviceDetail() {

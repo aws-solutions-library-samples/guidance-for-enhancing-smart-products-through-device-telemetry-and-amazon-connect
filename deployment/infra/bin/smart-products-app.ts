@@ -8,14 +8,22 @@ const app = new cdk.App();
 // Fixed configuration settings
 const projectName = 'smart-products-demo';
 const environment = 'dev';
-const connectInstanceAlias = 'smart-products-support';
 
 // Get admin email from context or environment (required)
 const adminEmail = app.node.tryGetContext('adminEmail') || process.env.ADMIN_EMAIL;
 
+// Connect instance alias must be globally unique across all AWS accounts (required).
+// Pass via: cdk deploy --context connectInstanceAlias=my-unique-alias
+const connectInstanceAlias = app.node.tryGetContext('connectInstanceAlias');
+
 // Validate required parameters
 if (!adminEmail) {
   console.error('ERROR: adminEmail is required. Set via context or ADMIN_EMAIL environment variable.');
+  process.exit(1);
+}
+
+if (!connectInstanceAlias) {
+  console.error('ERROR: connectInstanceAlias is required. Pass via --context connectInstanceAlias=<alias>');
   process.exit(1);
 }
 

@@ -23,6 +23,9 @@
     "typeRoots": [
       "./node_modules/@types"
     ],
+    "types": [
+      "node"
+    ],
     "esModuleInterop": true,
     "skipLibCheck": true,
     "resolveJsonModule": true

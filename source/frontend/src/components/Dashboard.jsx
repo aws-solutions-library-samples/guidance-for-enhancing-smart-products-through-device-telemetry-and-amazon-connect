@@ -3,7 +3,7 @@ import { RefreshCw, AlertCircle } from 'lucide-react';
 import DeviceCard from './DeviceCard';
 import PrinterIcon from './PrinterIcon';
 import { apiService } from '../services/api';
-import { DEVICES } from '../config';
+import { DEVICES } from '../constants';
 
 function Dashboard() {
   const [devices, setDevices] = useState([]);

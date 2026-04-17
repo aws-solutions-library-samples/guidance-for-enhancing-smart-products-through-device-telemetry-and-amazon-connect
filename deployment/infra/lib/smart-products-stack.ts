@@ -1,6 +1,7 @@
 import * as cdk from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 import * as s3 from 'aws-cdk-lib/aws-s3';
+import * as s3assets from 'aws-cdk-lib/aws-s3-assets';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as sns from 'aws-cdk-lib/aws-sns';
 import * as subscriptions from 'aws-cdk-lib/aws-sns-subscriptions';
@@ -12,6 +13,11 @@ import * as kinesisfirehose from 'aws-cdk-lib/aws-kinesisfirehose';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as apigateway from 'aws-cdk-lib/aws-apigateway';
 import * as connect from 'aws-cdk-lib/aws-connect';
+import * as cognito from 'aws-cdk-lib/aws-cognito';
+import * as cf from 'aws-cdk-lib/aws-cloudfront';
+import * as ssm from 'aws-cdk-lib/aws-ssm';
+import * as codebuild from 'aws-cdk-lib/aws-codebuild';
+import { Provider } from 'aws-cdk-lib/custom-resources';
 import * as path from 'path';
 
 export interface SmartProductsStackProps extends cdk.StackProps {
@@ -947,6 +953,434 @@ export class SmartProductsStack extends cdk.Stack {
     connectChatLambda.grantInvoke(new iam.ServicePrincipal('connect.amazonaws.com'));
 
     // ============================================================================
+    // COGNITO - USER POOL, APP CLIENT, HOSTED UI DOMAIN
+    // ============================================================================
+
+    const userPool = new cognito.UserPool(this, 'UserPool', {
+      userPoolName: `${projectName}-users`,
+      selfSignUpEnabled: false,
+      signInAliases: { email: true, username: false },
+      standardAttributes: {
+        email: { required: true, mutable: true },
+      },
+      passwordPolicy: {
+        minLength: 12,
+        requireDigits: true,
+        requireSymbols: true,
+        requireUppercase: true,
+        requireLowercase: true,
+      },
+      accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+
+    // Hosted UI domain — prefix must be globally unique, use projectName+account+region
+    userPool.addDomain('UserPoolDomain', {
+      cognitoDomain: {
+        domainPrefix: cdk.Fn.sub('${ProjectName}-${Account}-${Region}', {
+          ProjectName: projectName,
+          Account: cdk.Aws.ACCOUNT_ID,
+          Region: cdk.Aws.REGION,
+        }),
+      },
+    });
+
+    // Full Cognito Hosted UI base URL — used as VITE_COGNITO_DOMAIN env var in CodeBuild
+    // Constructed with Fn.sub so there is no CloudFront token dependency
+    const cognitoDomainUrl = cdk.Fn.sub(
+      `https://${projectName}-\${Account}-\${Region}.auth.\${Region}.amazoncognito.com`,
+      { Account: cdk.Aws.ACCOUNT_ID, Region: cdk.Aws.REGION },
+    );
+
+    // App client — callback/logout URLs start with localhost only;
+    // CodeBuild post_build updates them to also include the real CloudFront URL
+    const userPoolClient = userPool.addClient('WebClient', {
+      userPoolClientName: `${projectName}-web`,
+      generateSecret: false,
+      authFlows: { userSrp: true },
+      oAuth: {
+        flows: { authorizationCodeGrant: true },
+        scopes: [
+          cognito.OAuthScope.OPENID,
+          cognito.OAuthScope.EMAIL,
+          cognito.OAuthScope.PROFILE,
+        ],
+        // Placeholder — CodeBuild post_build appends the real CloudFront URL
+        callbackUrls: ['http://localhost:5173/'],
+        logoutUrls:   ['http://localhost:5173/'],
+      },
+      idTokenValidity:      cdk.Duration.hours(8),
+      accessTokenValidity:  cdk.Duration.hours(8),
+      refreshTokenValidity: cdk.Duration.days(30),
+      preventUserExistenceErrors: true,
+    });
+
+    // ============================================================================
+    // UI HOSTING - S3 BUCKET (private, CloudFront OAC origin)
+    // ============================================================================
+
+    const uiBucket = new s3.Bucket(this, 'UiBucket', {
+      bucketName: `${projectName}-ui-${cdk.Aws.ACCOUNT_ID}`,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+      autoDeleteObjects: true,
+    });
+
+    // ============================================================================
+    // UI HOSTING - CLOUDFRONT DISTRIBUTION (L1, OAC)
+    // ============================================================================
+
+    // Origin Access Control — SigV4, replaces legacy OAI
+    const oac = new cf.CfnOriginAccessControl(this, 'UiOac', {
+      originAccessControlConfig: {
+        name: `${projectName}-ui-oac`,
+        originAccessControlOriginType: 's3',
+        signingBehavior: 'always',
+        signingProtocol: 'sigv4',
+        description: 'OAC for Smart Products UI S3 origin',
+      },
+    });
+
+    // CloudFront distribution (L1 — CDK L2 does not natively support OAC)
+    const uiDistribution = new cf.CfnDistribution(this, 'UiDistribution', {
+      distributionConfig: {
+        enabled: true,
+        defaultRootObject: 'index.html',
+        priceClass: 'PriceClass_100',
+        httpVersion: 'http2',
+        comment: `${projectName} UI`,
+        origins: [
+          {
+            id: 'S3UiOrigin',
+            domainName: uiBucket.bucketRegionalDomainName,
+            // Serve assets from the /ui prefix inside the bucket
+            originPath: '/ui',
+            s3OriginConfig: {
+              // Empty string = use OAC (not legacy OAI)
+              originAccessIdentity: '',
+            },
+            originAccessControlId: oac.ref,
+          },
+        ],
+        defaultCacheBehavior: {
+          targetOriginId: 'S3UiOrigin',
+          viewerProtocolPolicy: 'redirect-to-https',
+          cachePolicyId: cf.CachePolicy.CACHING_OPTIMIZED.cachePolicyId,
+          compress: true,
+          allowedMethods: ['GET', 'HEAD', 'OPTIONS'],
+          cachedMethods: ['GET', 'HEAD'],
+        },
+        // SPA client-side routing: S3 returns 403 for unknown paths via OAC
+        customErrorResponses: [
+          {
+            errorCode: 403,
+            responseCode: 200,
+            responsePagePath: '/index.html',
+            errorCachingMinTtl: 0,
+          },
+          {
+            errorCode: 404,
+            responseCode: 200,
+            responsePagePath: '/index.html',
+            errorCachingMinTtl: 0,
+          },
+        ],
+        viewerCertificate: {
+          cloudFrontDefaultCertificate: true,
+        },
+      },
+    });
+
+    // S3 bucket policy: only this CloudFront distribution may read ui/* objects
+    uiBucket.addToResourcePolicy(new iam.PolicyStatement({
+      sid: 'AllowCloudFrontOACReadUiAssets',
+      effect: iam.Effect.ALLOW,
+      principals: [new iam.ServicePrincipal('cloudfront.amazonaws.com')],
+      actions: ['s3:GetObject'],
+      resources: [`${uiBucket.bucketArn}/ui/*`],
+      conditions: {
+        StringEquals: {
+          'AWS:SourceArn': cdk.Fn.join('', [
+            `arn:aws:cloudfront::${cdk.Aws.ACCOUNT_ID}:distribution/`,
+            uiDistribution.ref,
+          ]),
+        },
+      },
+    }));
+
+    const cfDistributionDomain = uiDistribution.attrDomainName;
+    const cfDistributionUrl = cdk.Fn.join('', ['https://', cfDistributionDomain, '/']);
+
+    // ============================================================================
+    // SSM PARAMETER — CloudFront domain (read by CodeBuild, avoids CFN token dep)
+    // ============================================================================
+
+    const cfDomainSsmParamName = `/${projectName}/cf-distribution-domain`;
+
+    const cfDomainSsmParam = new ssm.StringParameter(this, 'CfDistributionDomainParam', {
+      parameterName: cfDomainSsmParamName,
+      stringValue: cfDistributionDomain,
+      description: `CloudFront distribution domain for ${projectName} UI`,
+    });
+
+    // ============================================================================
+    // UI BUILD - CDK S3 ASSET (frontend source → CodeBuild input)
+    // ============================================================================
+
+    // The CDK S3 Asset zips source/frontend/ at synth time and uploads it to the
+    // CDK bootstrap asset bucket. CodeBuild uses it as the build source.
+    const frontendAsset = new s3assets.Asset(this, 'FrontendAsset', {
+      path: path.join(__dirname, '../../../source/frontend'),
+    });
+
+    // ============================================================================
+    // UI BUILD - CODEBUILD IAM ROLE
+    // ============================================================================
+
+    const uiBuildRole = new iam.Role(this, 'UiBuildRole', {
+      assumedBy: new iam.ServicePrincipal('codebuild.amazonaws.com'),
+    });
+
+    // CloudWatch Logs
+    uiBuildRole.addToPolicy(new iam.PolicyStatement({
+      actions: ['logs:CreateLogGroup', 'logs:CreateLogStream', 'logs:PutLogEvents'],
+      resources: ['*'],
+    }));
+
+    // Read frontend source from CDK asset bucket
+    uiBuildRole.addToPolicy(new iam.PolicyStatement({
+      actions: ['s3:GetObject', 's3:GetObjectVersion', 's3:ListBucket'],
+      resources: [
+        frontendAsset.bucket.bucketArn,
+        `${frontendAsset.bucket.bucketArn}/*`,
+      ],
+    }));
+
+    // Write built assets to UI bucket
+    uiBuildRole.addToPolicy(new iam.PolicyStatement({
+      actions: ['s3:PutObject', 's3:DeleteObject', 's3:ListBucket'],
+      resources: [uiBucket.bucketArn, `${uiBucket.bucketArn}/ui/*`],
+    }));
+
+    // Read CloudFront domain from SSM at build time (plain param name, no token dep)
+    uiBuildRole.addToPolicy(new iam.PolicyStatement({
+      actions: ['ssm:GetParameter'],
+      resources: [
+        `arn:aws:ssm:${cdk.Aws.REGION}:${cdk.Aws.ACCOUNT_ID}:parameter${cfDomainSsmParamName}`,
+      ],
+    }));
+
+    // Update Cognito callback/logout URLs in post_build with the real CF URL
+    uiBuildRole.addToPolicy(new iam.PolicyStatement({
+      actions: ['cognito-idp:UpdateUserPoolClient', 'cognito-idp:DescribeUserPoolClient'],
+      resources: [userPool.userPoolArn],
+    }));
+
+    // Look up Connect contact flow ID at build time via AWS CLI
+    uiBuildRole.addToPolicy(new iam.PolicyStatement({
+      actions: ['connect:ListContactFlows'],
+      resources: ['*'],
+    }));
+
+    // ============================================================================
+    // UI BUILD - CODEBUILD PROJECT
+    // ============================================================================
+
+    const uiBuildProject = new codebuild.Project(this, 'UiBuildProject', {
+      projectName: `${projectName}-ui-build`,
+      role: uiBuildRole,
+      environment: {
+        buildImage: codebuild.LinuxBuildImage.AMAZON_LINUX_2_5,
+        computeType: codebuild.ComputeType.SMALL,
+        environmentVariables: {
+          // All static values — no CloudFront token dependency
+          VITE_REGION:                    { value: cdk.Aws.REGION },
+          VITE_API_GATEWAY_URL:           { value: api.url },
+          VITE_CONNECT_INSTANCE_ID:       { value: connectInstance.attrId },
+          // VITE_CONNECT_CONTACT_FLOW_ID is resolved at build time via AWS CLI in pre_build
+          VITE_COGNITO_DOMAIN:            { value: cognitoDomainUrl },
+          VITE_COGNITO_CLIENT_ID:         { value: userPoolClient.userPoolClientId },
+          // CloudFront domain fetched from SSM at pre_build (no CFN token dep)
+          CF_DOMAIN_SSM_PARAM:            { value: cfDomainSsmParamName },
+          UI_BUCKET:                { value: uiBucket.bucketName },
+          COGNITO_USER_POOL_ID:     { value: userPool.userPoolId },
+          COGNITO_CLIENT_ID:        { value: userPoolClient.userPoolClientId },
+          DEPLOY_REGION:            { value: cdk.Aws.REGION },
+        },
+      },
+      // Source: the CDK S3 asset (frontend source zip)
+      source: codebuild.Source.s3({
+        bucket: frontendAsset.bucket,
+        path: frontendAsset.s3ObjectKey,
+      }),
+      buildSpec: codebuild.BuildSpec.fromObject({
+        version: '0.2',
+        phases: {
+          install: {
+            'runtime-versions': { nodejs: '20' },
+            commands: [
+              'npm install',
+            ],
+          },
+          pre_build: {
+            commands: [
+              // Fetch CloudFront domain from SSM — guaranteed available (CR depends on SSM param)
+              'CF_DOMAIN=$(aws ssm get-parameter --name "$CF_DOMAIN_SSM_PARAM" --region "$DEPLOY_REGION" --query "Parameter.Value" --output text)',
+              'export VITE_COGNITO_REDIRECT_URI="https://$CF_DOMAIN/"',
+              'echo "CloudFront redirect URI: $VITE_COGNITO_REDIRECT_URI"',
+              // Look up the Connect contact flow ID at build time — no custom resource needed
+              'export VITE_CONNECT_CONTACT_FLOW_ID=$(aws connect list-contact-flows --instance-id "$VITE_CONNECT_INSTANCE_ID" --contact-flow-types CONTACT_FLOW --region "$DEPLOY_REGION" --query "ContactFlowSummaryList[?Name==\'Sample inbound flow (first contact experience)\'].Id | [0]" --output text)',
+              'echo "Contact flow ID: $VITE_CONNECT_CONTACT_FLOW_ID"',
+            ],
+          },
+          build: {
+            commands: [
+              // Write all VITE_* env vars to .env.production — Vite substitutes them at build time
+              'echo "VITE_REGION=$VITE_REGION"                                         > .env.production',
+              'echo "VITE_API_GATEWAY_URL=$VITE_API_GATEWAY_URL"                      >> .env.production',
+              'echo "VITE_CONNECT_INSTANCE_ID=$VITE_CONNECT_INSTANCE_ID"              >> .env.production',
+              'echo "VITE_CONNECT_CONTACT_FLOW_ID=$VITE_CONNECT_CONTACT_FLOW_ID"      >> .env.production',
+              'echo "VITE_COGNITO_DOMAIN=$VITE_COGNITO_DOMAIN"                        >> .env.production',
+              'echo "VITE_COGNITO_CLIENT_ID=$VITE_COGNITO_CLIENT_ID"                  >> .env.production',
+              'echo "VITE_COGNITO_REDIRECT_URI=$VITE_COGNITO_REDIRECT_URI"            >> .env.production',
+              'npm run build',
+            ],
+          },
+          post_build: {
+            commands: [
+              // Sync built assets to the UI S3 bucket
+              'aws s3 sync dist/ s3://$UI_BUCKET/ui/ --delete --cache-control "max-age=31536000,immutable"',
+              'aws s3 cp dist/index.html s3://$UI_BUCKET/ui/index.html --cache-control "no-cache, no-store, must-revalidate"',
+              // Update Cognito app client with BOTH localhost and CloudFront callback/logout URLs
+              'CF_URL="https://$CF_DOMAIN/"',
+              'aws cognito-idp update-user-pool-client',
+              '  --user-pool-id "$COGNITO_USER_POOL_ID"',
+              '  --client-id "$COGNITO_CLIENT_ID"',
+              '  --callback-urls "http://localhost:5173/" "$CF_URL"',
+              '  --logout-urls "http://localhost:5173/" "$CF_URL"',
+              '  --allowed-o-auth-flows "code"',
+              '  --allowed-o-auth-scopes "openid" "email" "profile"',
+              '  --allowed-o-auth-flows-user-pool-client',
+              '  --supported-identity-providers "COGNITO"',
+              '  --region "$DEPLOY_REGION"',
+              'echo "Cognito callback URLs updated → $CF_URL"',
+            ],
+          },
+        },
+        cache: { paths: ['node_modules/**/*'] },
+      }),
+      timeout: cdk.Duration.minutes(20),
+      cache: codebuild.Cache.local(codebuild.LocalCacheMode.CUSTOM),
+    });
+
+    // ============================================================================
+    // UI BUILD - CUSTOM RESOURCE TRIGGER (onEvent + isComplete pattern)
+    // ============================================================================
+
+    // onEvent Lambda — starts the CodeBuild build on Create/Update
+    const uiBuildOnEventFn = new lambda.Function(this, 'UiBuildOnEventFn', {
+      runtime: lambda.Runtime.PYTHON_3_12,
+      handler: 'index.handler',
+      timeout: cdk.Duration.minutes(2),
+      code: lambda.Code.fromInline(`
+import boto3, json
+
+def handler(event, context):
+    print(json.dumps(event))
+    request_type = event.get('RequestType', '')
+    physical_id  = event.get('PhysicalResourceId', 'noop')
+
+    if request_type == 'Delete':
+        return {'PhysicalResourceId': physical_id}
+
+    if request_type in ('Create', 'Update'):
+        project = event['ResourceProperties']['ProjectName']
+        cb = boto3.client('codebuild')
+        resp = cb.start_build(projectName=project)
+        build_id = resp['build']['id']
+        print(f"Started build: {build_id}")
+        return {'PhysicalResourceId': build_id, 'Data': {'BuildId': build_id}}
+
+    return {'PhysicalResourceId': physical_id}
+`),
+    });
+
+    uiBuildOnEventFn.addToRolePolicy(new iam.PolicyStatement({
+      actions: ['codebuild:StartBuild'],
+      resources: [uiBuildProject.projectArn],
+    }));
+
+    // isComplete Lambda — polls CodeBuild until the build finishes or fails
+    // Build failures are treated as non-fatal so a broken UI build never rolls back the stack
+    const uiBuildIsCompleteFn = new lambda.Function(this, 'UiBuildIsCompleteFn', {
+      runtime: lambda.Runtime.PYTHON_3_12,
+      handler: 'index.handler',
+      timeout: cdk.Duration.minutes(2),
+      code: lambda.Code.fromInline(`
+import boto3, json
+
+def handler(event, context):
+    print(json.dumps(event))
+    build_id = event.get('PhysicalResourceId', '')
+
+    if not build_id or build_id == 'noop':
+        return {'IsComplete': True}
+
+    cb = boto3.client('codebuild')
+    resp = cb.batch_get_builds(ids=[build_id])
+    builds = resp.get('builds', [])
+    if not builds:
+        return {'IsComplete': False}
+
+    build  = builds[0]
+    status = build.get('buildStatus', 'IN_PROGRESS')
+    phase  = build.get('currentPhase', 'UNKNOWN')
+    print(f"Build {build_id}: status={status}, phase={phase}")
+
+    if status == 'SUCCEEDED':
+        return {'IsComplete': True, 'Data': {'BuildId': build_id, 'Status': status}}
+
+    if status in ('FAILED', 'FAULT', 'STOPPED', 'TIMED_OUT'):
+        print(f"WARNING: UI CodeBuild build {build_id} ended with status {status}. "
+              "Marking deployment complete to avoid stack rollback. "
+              "Check the CodeBuild logs and re-trigger manually if needed.")
+        return {'IsComplete': True, 'Data': {'BuildId': build_id, 'Status': status}}
+
+    return {'IsComplete': False}
+`),
+    });
+
+    uiBuildIsCompleteFn.addToRolePolicy(new iam.PolicyStatement({
+      actions: ['codebuild:BatchGetBuilds'],
+      resources: [uiBuildProject.projectArn],
+    }));
+
+    // Provider — separate onEvent / isComplete handlers (CDK Provider framework contract)
+    const uiBuildProvider = new Provider(this, 'UiBuildProvider', {
+      onEventHandler:    uiBuildOnEventFn,
+      isCompleteHandler: uiBuildIsCompleteFn,
+      queryInterval:     cdk.Duration.minutes(1),  // poll every 60 s
+      totalTimeout:      cdk.Duration.minutes(30), // max wait > CodeBuild 20 min timeout
+    });
+
+    // Custom Resource — fires after CloudFront + SSM param are fully provisioned.
+    // BuildVersion is fingerprinted from the frontend source directory so that
+    // any source change automatically re-triggers the build on the next deploy.
+    const uiBuildTrigger = new cdk.CustomResource(this, 'UiBuildTrigger', {
+      serviceToken: uiBuildProvider.serviceToken,
+      properties: {
+        ProjectName: uiBuildProject.projectName,
+        // S3 object key of the CDK asset changes whenever source files change
+        BuildVersion: frontendAsset.s3ObjectKey,
+      },
+    });
+
+    // Explicit dependency: CustomResource waits for SSM param (which depends on CloudFront)
+    uiBuildTrigger.node.addDependency(cfDomainSsmParam);
+
+    // ============================================================================
     // STACK OUTPUTS
     // ============================================================================
 
@@ -973,6 +1407,26 @@ export class SmartProductsStack extends cdk.Stack {
     new cdk.CfnOutput(this, 'ConnectInstanceArn', {
       value: connectInstance.attrArn,
       description: 'Amazon Connect instance ARN',
+    });
+
+    new cdk.CfnOutput(this, 'CloudFrontUrl', {
+      value: cfDistributionUrl,
+      description: 'CloudFront URL for the Smart Products UI',
+    });
+
+    new cdk.CfnOutput(this, 'CognitoUserPoolId', {
+      value: userPool.userPoolId,
+      description: 'Cognito User Pool ID',
+    });
+
+    new cdk.CfnOutput(this, 'CognitoClientId', {
+      value: userPoolClient.userPoolClientId,
+      description: 'Cognito App Client ID',
+    });
+
+    new cdk.CfnOutput(this, 'CognitoDomain', {
+      value: cognitoDomainUrl,
+      description: 'Cognito Hosted UI base URL',
     });
   }
 }
